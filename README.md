@@ -1,36 +1,208 @@
 # DemiurGen
 
-DemiurGen is a .NET 10 code generator for annotated C++ headers. Input selection, annotation names, output paths and generated code are configured in JSON. The executable uses the .NET base libraries and has no NuGet package dependencies.
+DemiurGen is a C++ code generator written in C# for .NET 10. It reads annotated headers, passes information into JSON templates, and writes generated files. It was created with LumEngine in mind. It requires no NuGet packages.
 
-## Run
+## How it works
 
-From the repository root
+1. Configuration specifies input directories and annotation macros.
+2. The tokenizer and parser read classes, fields, functions, and macro arguments from C++.
+3. The generator renders text blocks from the configuration, substituting parser data.
+4. The pipeline writes output files. Files with unchanged content remain untouched.
+
+Collection names and basic rendering operations are defined in C#. Configuration selects their usage and the content of the generated code. Adding a new kind of data or iteration currently requires extending the program.
+
+## Building and running
+
+The .NET 10 SDK is required. From the repository directory
 
 ~~~powershell
 dotnet build DemiurGen.slnx
 dotnet run --project DemiurGen -- --config ConfigFiles/Config.json --root Examples
+~~~
+
+The example writes files to Examples/generated. You can run integration tests via
+
+~~~powershell
 ./Tests/Integration.ps1
 ~~~
 
-The example generates headers in Examples/generated. Repeated runs leave unchanged files untouched.
+### Program arguments
+
+| Argument | Meaning |
+| --- | --- |
+| `--config <file>` | Path to the main JSON. Default: ConfigFiles/Config.json. |
+| `--root <directory>` | Base directory for generator inputs and outputs. Default: current working directory. |
+| `--help` or `-h` | Displays help. |
+
+Paths given in arguments are resolved relative to the current working directory. --root does not change the location of the --config file.
+
+~~~powershell
+dotnet run --project DemiurGen -- --root ../../LumEngine --config ConfigFiles/Config.json
+~~~
+
+--project specifies the project for the dotnet tool. Arguments after the -- separator are received by DemiurGen.
+
+### Running a published DLL
+
+~~~powershell
+dotnet publish DemiurGen -c Release -o ./publish
+dotnet ./publish/DemiurGen.dll --config ./ConfigFiles/Config.json --root ../../LumEngine
+~~~
+
+When moving the program, copy the entire contents of publish, including runtimeconfig.json and deps.json. Running a framework-dependent build requires the appropriate .NET 10 runtime. When running the DLL, neither --project nor the -- separator is used.
+
+## CMake integration
+
+The example below assumes the published program files are located in tools/DemiurGen and the configuration lies next to the DLL.
+
+~~~cmake
+set(DEMIUR_ROOT_DIR "${CMAKE_SOURCE_DIR}/LumEngine")
+set(DEMIUR_CONFIG_FILE "${CMAKE_SOURCE_DIR}/tools/DemiurGen/Config.json")
+set(DEMIUR_DLL "${CMAKE_SOURCE_DIR}/tools/DemiurGen/DemiurGen.dll")
+
+find_program(DOTNET_EXECUTABLE dotnet REQUIRED)
+
+add_custom_target(RunDemiurGen ALL
+    COMMAND "${DOTNET_EXECUTABLE}" "${DEMIUR_DLL}"
+        --config "${DEMIUR_CONFIG_FILE}"
+        --root "${DEMIUR_ROOT_DIR}"
+    COMMENT "Running DemiurGen..."
+    VERBATIM
+)
+
+# After creating the engine target
+add_dependencies(LumEngine RunDemiurGen)
+~~~
+
+Each argument is passed separately. The dependency ensures the generator runs before compiling the LumEngine target. If headers use other targets, they must also have the appropriate dependency. The ALL target runs the generator on every build that includes this target.
 
 ## Configuration
 
-The optional --config argument selects a JSON file. Its default is ConfigFiles/Config.json relative to the working directory. The optional --root argument sets the base directory for generator input and output paths. It defaults to the working directory.
+The starting point is ConfigFiles/Config.json.
 
-- types_file points to a separate type declaration file, relative to the main configuration.
-- metadata maps names to arrays of text lines. defaults maps placeholder names to strings.
-- parser.macros names the C++ annotations. The parser also accepts tokens_to_ignore, ends_with_to_ignore and starts_with_to_ignore lists for identifiers.
-- templates maps template names to arrays of lines.
-- generators lists the generators. Each has a name, input, output, template and contents.
+| Section | Role |
+| --- | --- |
+| types_file | Optional path to the JSON type declarations catalog, relative to the config file. |
+| metadata | Names and arrays of text lines available in templates. |
+| defaults | Default placeholder values. Keys are matched as written in the configuration. |
+| parser.macros | Macro names used by the parser and available in templates. |
+| templates | Named input templates, stored as arrays of lines. |
+| generators | List of generators with their own inputs, outputs, and contents blocks. |
 
-Input search_path selects a directory. search_method accepts recursive or nonrecursive. extensions filters file extensions. Files with .generated. in their names are excluded.
+### Generator and output files
 
-Output path selects a directory. mode accepts perclass, perfile or single. The optional filename supports {Name}, {ClassName} and {SourceName}. Its default is {Name}.generated.hpp. In single mode Name is the generator name, in perfile mode it is the source stem, and in perclass mode it is the class name.
+~~~json
+{
+  "name": "component_registry",
+  "input": {
+    "search_path": "engine",
+    "search_method": "recursive",
+    "extensions": [".hpp", ".h"]
+  },
+  "output": {
+    "path": "generated",
+    "mode": "single",
+    "filename": "ComponentRegistry.generated.hpp"
+  },
+  "template": "header",
+  "contents": {
+    "file": [
+      "{preamble}",
+      "#pragma once",
+      "inline constexpr const char* ComponentNames[] = {",
+      "    {Classes}",
+      "    nullptr",
+      "};"
+    ],
+    "class": ["\"{QualifiedName}\","]
+  }
+}
+~~~
 
-## Type declarations
+The header template in the main templates section can contain ["{file}"], and metadata.preamble can contain a comment line. search_path and output.path are calculated relative to --root. search_method accepts recursive or nonrecursive. Files containing .generated. in their name are skipped during scanning.
 
-The types file describes names and signatures. It contains no generation rules. The following example declares a structure and a function parameter
+| output.mode | Result | Value of {Name} |
+| --- | --- | --- |
+| perclass | A file for each class | Class name |
+| perfile | A file for each source containing classes | Source file name without extension |
+| single | One file for all found classes | Generator name |
+
+The default filename is {Name}.generated.hpp. You set the extension via filename, for example {Name}.generated.cpp. A separate output.extension field is not supported. {Name}, {ClassName}, and {SourceName} are available in filename. With multiple classes, {ClassName} takes the value of {Name}. For single, {SourceName} is empty.
+
+### Macros and custom arguments
+
+You choose macro names in parser.macros. Values contain the name without parentheses.
+
+~~~json
+"macros": {
+  "class_macro": "LUM_CLASS",
+  "property_macro": "LUM_PROPERTY",
+  "function_macro": "LUM_FUNCTION",
+  "generated_body_macro": "LUM_GENERATED_BODY",
+  "class_extensions_macro": "LUM_CLASS_EXTENSIONS"
+}
+~~~
+
+Annotation arguments can have arbitrary names. The parser reads assignments and standalone flags.
+
+~~~cpp
+LUM_CLASS(DisplayName = "Point Light", Category = "Lighting")
+struct PointLight {
+    LUM_PROPERTY(MinVal = 0.0f, MaxVal = 100.0f)
+    float mIntensity;
+
+    LUM_FUNCTION()
+    void Update(float deltaTime);
+};
+~~~
+
+In templates, use {ClassArgs.Category}, {FieldArgs.MinVal}, and {FunctionArgs.Nazwa}. Annotation argument names are compared case-insensitively. A flag without an assignment receives the text true. Quoted values are decoded by the tokenizer.
+
+Default values can be declared in defaults
+
+~~~json
+"defaults": {
+  "ClassArgs.Category": "General",
+  "FieldArgs.MinVal": "0.0f",
+  "FieldArgs.MaxVal": "1.0f"
+}
+~~~
+
+An argument from C++ takes precedence. If it is missing, the renderer looks for a default value under the full placeholder key. Without a value and without a default definition, using the placeholder will end in an error.
+
+For a field, you can prepare a contents.field block
+
+~~~json
+"field": [
+  "RegisterField(\"{FieldName}\", {FieldArgs.MinVal}, {FieldArgs.MaxVal});"
+]
+~~~
+
+The block rendered by {Fields} will receive the arguments of the specific field.
+
+### Blocks and placeholders
+
+templates selects the initial text, and the generator's contents contains named blocks. Blocks are arrays of lines. For example, {file} renders contents.file. Indentation before a placeholder at the start of a line is preserved in multi-line output.
+
+| Placeholder | Source and meaning |
+| --- | --- |
+| {Classes} | Classes found by the parser. Renders the class block for each class. |
+| {Fields} | Fields of the current class marked with property_macro. Renders the field block. |
+| {Functions} | Functions of the current class marked with function_macro. Renders the function block. |
+| {Parameters} | Parameters of the current function. Renders the parameter block. |
+| {ClassName}, {QualifiedName}, {Namespace} | Class name, qualified name, and namespace. |
+| {FieldName}, {FieldType} | Field name and C++ type representation. |
+| {FunctionName}, {ReturnType} | Function name and return type. |
+| {VariableName}, {VariableType}, {DefaultValue} | Variable from a type declaration or function parameter. No default value yields empty text. |
+| {SourceFile}, {SourceName} | Source path relative to root and file name without extension. |
+| {parser.macros.generated_body_macro} | Macro name from configuration. |
+| {preamble} | Example value from metadata.preamble. |
+
+{Classes}, {Fields}, {Functions}, and {Parameters} are built-in iteration operations. Their source is C++ parser data. The class, field, function, or parameter block defines the text generated for the element. Class placeholders are available directly in the file when it covers a single class. For multiple classes, use {Classes}.
+
+### Type declarations
+
+Types.json is an optional declaration catalog. You use it when a template needs information about the type of a field, parameter, or return value.
 
 ~~~json
 {
@@ -56,46 +228,30 @@ The types file describes names and signatures. It contains no generation rules. 
 }
 ~~~
 
-Type names are case-sensitive. kind is a descriptive string. Variables and functions are optional lists. The registry first looks up the exact spelling, then tries the base name after removing const, volatile and trailing pointer or reference markers. Types are looked up when a Type placeholder is used.
-
-## Templates
-
-A generator's contents contains named blocks, each an array of lines. The example templates reference the file block. Blocks can reference other blocks.
+kind is descriptive text. variables contains variable names and types, functions contains function signatures, and parameters describes their parameters. Lists are optional. Declarations provide metadata and do not define C++ implementations.
 
 | Placeholder | Meaning |
 | --- | --- |
-| {Classes} | Render the class block for each source class |
-| {Fields} | Render the field block for each annotated field |
-| {Functions} | Render the function block for each annotated function |
-| {ClassName}, {QualifiedName}, {Namespace} | Source class identity |
-| {FieldName}, {FieldType} | Source field declaration |
-| {FunctionName}, {ReturnType} | Current function signature |
-| {Parameters} | Render the parameter block for each function parameter |
-| {VariableName}, {VariableType}, {DefaultValue} | Current variable or parameter |
-| {Type.Name}, {Type.Kind} | Declaration of the current field, variable or return type |
-| {Type.Variables} | Render the variable block for the current type |
-| {Type.Functions} | Render the function block for the current type |
-| {ClassArgs.Name}, {FieldArgs.Name}, {FunctionArgs.Name} | Annotation arguments |
-| {parser.macros.class_macro} | Configured annotation name |
+| {Type.Name}, {Type.Kind} | Name and kind of the type in the current context. |
+| {Type.Variables} | Renders the variable block for each variable of the type. |
+| {Type.Functions} | Renders the function block for each function of the type. |
 
-Metadata and default names can also be used as placeholders. A default such as ClassArgs.DisplayName supplies a value when the annotation argument is absent. Defaults and metadata are matched by their configured names.
+Type names are case-sensitive. Lookup first checks the exact type representation, then tries to remove const, volatile, and trailing pointer or reference markers. Types are looked up only when using {Type.*}. You do not need to declare every C++ type in the catalog. {FieldType} returns the source type representation without looking it up in the catalog.
 
-Class identity is available directly in the file block when there is exactly one class. For multiple classes use the Classes block. Inserted values are not automatically escaped for C++ string literals.
+## Limitations and errors
 
-Unknown placeholders, recursive blocks and duplicate output paths produce errors before output files are written. Existing outputs are overwritten when their content changes. Obsolete files are not automatically deleted.
+- The parser supports a subset of C++ and annotated declarations. It skips comments and preprocessor directives. It does not expand macros, does not interpret conditional compilation, and does not resolve C++ aliases.
+- Annotation arguments have no schema or value type checking. Unknown argument names are allowed. Argument syntax and availability of used placeholders are checked.
+- Inserted values are not automatically escaped into C++ literals. The template must account for the syntactic context.
+- Unknown placeholders, recursive blocks, and output path collisions report errors during planning, before writing results.
+- Existing output files are overwritten when content changes. Stale files are not automatically deleted.
 
-## C++ parsing
+## Project structure
 
-The parser handles annotated classes and structs, namespace blocks, fields and member functions with named parameters. Annotation arguments use Name = value or bare flags. The tokenizer skips comments and preprocessor directives.
-
-The parser does not expand macros, evaluate conditional compilation, resolve aliases or implement the full C++ grammar. Complex declarators and expressions may require extensions.
-
-## Layout
-
-- DemiurGen/Parsing contains tokenization and declaration parsing.
-- DemiurGen/TemplateRenderer.cs expands blocks and placeholders.
-- DemiurGen/TypeDeclarations.cs and TypeRegistry.cs describe and resolve types.
-- DemiurGen/Pipeline.cs discovers inputs, plans outputs and writes files.
-- ConfigFiles contains example configuration and type declarations.
-- Examples and Tests contain sample inputs and integration checks.
-- Legacy preserves historical code outside the build.
+- DemiurGen/Parsing — tokenizer, parser, and declaration models.
+- DemiurGen/TemplateRenderer.cs — placeholder and block resolution.
+- DemiurGen/TypeDeclarations.cs and TypeRegistry.cs — declarations and type lookup.
+- DemiurGen/Pipeline.cs — input discovery, planning, and output writing.
+- ConfigFiles — sample configuration and type catalog.
+- Examples and Tests — sample headers and integration tests.
+- Legacy — historical code outside compilation.
