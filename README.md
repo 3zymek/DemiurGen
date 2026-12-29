@@ -1,93 +1,101 @@
-<div align="center">
+# DemiurGen
 
-<img width="700" height="218" alt="lumengine_medium2" src="https://github.com/user-attachments/assets/f0eb7356-7c7f-4293-bce2-b7c9ac7e802b" />
+DemiurGen is a .NET 10 code generator for annotated C++ headers. Input selection, annotation names, output paths and generated code are configured in JSON. The executable uses the .NET base libraries and has no NuGet package dependencies.
 
-# Lumen Header Compiler (LHC)
+## Run
 
-A custom code generation tool for the [LumEngine](https://github.com/3zymek/LumEngine) ecosystem.  
-Parses annotated C++ headers and automatically generates repetitive boilerplate code across the engine and editor — eliminating manual maintenance overhead as the codebase grows.
+From the repository root
 
----
+~~~powershell
+dotnet build DemiurGen.slnx
+dotnet run --project DemiurGen -- --config ConfigFiles/Config.json --root Examples
+./Tests/Integration.ps1
+~~~
 
-## What it generates
+The example generates headers in Examples/generated. Repeated runs leave unchanged files untouched.
 
-| Output | Description |
-|--------|-------------|
-| Component Registries | Centralized component metadata, type IDs, and setup traits |
-| Editor UI & Traits | ImGui inspector drawing functions and category bindings |
-| Deserialization Logic | Automatic parsing functions to load components into entities |
-| Pipeline Scalability | Prevents human error and boilerplate fatigue across the engine core and editor |
+## Configuration
 
-</div>
+The optional --config argument selects a JSON file. Its default is ConfigFiles/Config.json relative to the working directory. The optional --root argument sets the base directory for generator input and output paths. It defaults to the working directory.
 
-## How it works
-```
-1. Annotate your component with LHC macros
-2. LHC runs before compilation via CMake
-3. Generated .lum.generated.hpp files are included automatically
-```
+- types_file points to a separate type declaration file, relative to the main configuration.
+- metadata maps names to arrays of text lines. defaults maps placeholder names to strings.
+- parser.macros names the C++ annotations. The parser also accepts tokens_to_ignore, ends_with_to_ignore and starts_with_to_ignore lists for identifiers.
+- templates maps template names to arrays of lines.
+- generators lists the generators. Each has a name, input, output, template and contents.
 
+Input search_path selects a directory. search_method accepts recursive or nonrecursive. extensions filters file extensions. Files with .generated. in their names are excluded.
 
-## Example
+Output path selects a directory. mode accepts perclass, perfile or single. The optional filename supports {Name}, {ClassName} and {SourceName}. Its default is {Name}.generated.hpp. In single mode Name is the generator name, in perfile mode it is the source stem, and in perclass mode it is the class name.
 
-```cpp
-LUM_CLASS( Category = "LIGHTNING" )
-struct CPointLight : public ComponentBase {
+## Type declarations
 
-    LUM_GENERATED_BODY( )
+The types file describes names and signatures. It contains no generation rules. The following example declares a structure and a function parameter
 
-    LUM_PROPERTY( MinVal = 0.0, MaxVal = 1.0 )
-    float32 mIntensity = 1.0f; // Light intensity in linear space
-
-    LUM_PROPERTY( DisplayName = "Range" )
-    float32 mRadius = 10.0f; // Maximum range of the light
-
-    LUM_PROPERTY( )
-    Vector3 mColor = Vector3( 1.0f ); // Light color in linear RGB
-
-};
-
-LUM_CLASS_EXTENSIONS( )
-```
-
-## Result
-```cpp
-#undef LUM_GENERATED_BODY
-#define LUM_GENERATED_BODY( ) LUM_GENERATED_BODY_CPointLight( )
-
-#undef LUM_CLASS_EXTENSIONS
-#define LUM_CLASS_EXTENSIONS( ) LUM_CLASS_EXTENSIONS_CPointLight( )
-
-//#include PLACE INCLUDES HERE IF NEEDED
-namespace lum {
-
-    #define LUM_GENERATED_BODY_CPointLight( ) \
-        inline static StringView sSerializationName = "point_light"; \
-        inline static StringView sDisplayName = "Point Light"; \
-        inline static StringView sCategoryName = "LIGHTNING"; \
-        inline static uint64 GetTypeId( ) { \
-            return TypeRegistry::GetTypeId<CPointLight>( ); \
+~~~json
+{
+  "types": {
+    "float": { "kind": "primitive" },
+    "void": { "kind": "primitive" },
+    "Vector": {
+      "kind": "struct",
+      "variables": [
+        { "name": "x", "type": "float" }
+      ],
+      "functions": [
+        {
+          "name": "Scale",
+          "return_type": "void",
+          "parameters": [
+            { "name": "factor", "type": "float", "default_value": "1.0f" }
+          ]
         }
-    
+      ]
+    }
+  }
+}
+~~~
 
-    #define LUM_CLASS_EXTENSIONS_CPointLight( ) \
-        template<> \
-        struct ecs::EcsTraits<CPointLight> { \
-            inline static constexpr StringView sSerializationName = "point_light"; \
-            inline static constexpr StringView sDisplayName = "Point Light"; \
-            inline static constexpr StringView sCategoryName = "LIGHTNING"; \
-        };
-    
+Type names are case-sensitive. kind is a descriptive string. Variables and functions are optional lists. The registry first looks up the exact spelling, then tries the base name after removing const, volatile and trailing pointer or reference markers. Types are looked up when a Type placeholder is used.
 
-} // namespace lum
-```
-<div align="center">
+## Templates
 
-LHC reads this header and generates the parser, serializer and ImGui UI automatically — no manual code needed.
+A generator's contents contains named blocks, each an array of lines. The example templates reference the file block. Blocks can reference other blocks.
 
-## Part of
+| Placeholder | Meaning |
+| --- | --- |
+| {Classes} | Render the class block for each source class |
+| {Fields} | Render the field block for each annotated field |
+| {Functions} | Render the function block for each annotated function |
+| {ClassName}, {QualifiedName}, {Namespace} | Source class identity |
+| {FieldName}, {FieldType} | Source field declaration |
+| {FunctionName}, {ReturnType} | Current function signature |
+| {Parameters} | Render the parameter block for each function parameter |
+| {VariableName}, {VariableType}, {DefaultValue} | Current variable or parameter |
+| {Type.Name}, {Type.Kind} | Declaration of the current field, variable or return type |
+| {Type.Variables} | Render the variable block for the current type |
+| {Type.Functions} | Render the function block for the current type |
+| {ClassArgs.Name}, {FieldArgs.Name}, {FunctionArgs.Name} | Annotation arguments |
+| {parser.macros.class_macro} | Configured annotation name |
 
-Built for [LumEngine](https://github.com/3zymek/LumEngine) — a custom C++ game engine.
+Metadata and default names can also be used as placeholders. A default such as ClassArgs.DisplayName supplies a value when the annotation argument is absent. Defaults and metadata are matched by their configured names.
 
-</div>
-</div>
+Class identity is available directly in the file block when there is exactly one class. For multiple classes use the Classes block. Inserted values are not automatically escaped for C++ string literals.
+
+Unknown placeholders, recursive blocks and duplicate output paths produce errors before output files are written. Existing outputs are overwritten when their content changes. Obsolete files are not automatically deleted.
+
+## C++ parsing
+
+The parser handles annotated classes and structs, namespace blocks, fields and member functions with named parameters. Annotation arguments use Name = value or bare flags. The tokenizer skips comments and preprocessor directives.
+
+The parser does not expand macros, evaluate conditional compilation, resolve aliases or implement the full C++ grammar. Complex declarators and expressions may require extensions.
+
+## Layout
+
+- DemiurGen/Parsing contains tokenization and declaration parsing.
+- DemiurGen/TemplateRenderer.cs expands blocks and placeholders.
+- DemiurGen/TypeDeclarations.cs and TypeRegistry.cs describe and resolve types.
+- DemiurGen/Pipeline.cs discovers inputs, plans outputs and writes files.
+- ConfigFiles contains example configuration and type declarations.
+- Examples and Tests contain sample inputs and integration checks.
+- Legacy preserves historical code outside the build.

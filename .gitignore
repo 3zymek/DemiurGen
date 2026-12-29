@@ -480,3 +480,8 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Local .NET CLI state and generated example outputs
+.dotnet-local/
+Examples/generated/
+.test-work*/

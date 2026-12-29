@@ -1,0 +1,1 @@
+{"profiles":{"DemiurGen":{"commandName":"Project","commandLineArgs":"--config ConfigFiles/Config.json --root Examples","workingDirectory":"$(SolutionDir)"}}}
