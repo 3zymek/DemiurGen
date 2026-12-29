@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using System.Text;
 using System.Text.Json.Serialization;
 
-namespace lhc;
+namespace demiur;
 
 internal class SupportedMacros {
     public required string class_macro { get; init; }
@@ -24,31 +24,52 @@ internal class SupportedMacros {
 
 }
 
-internal record TypeProperties(
-    string reader,
-    string writer,
-    List<string> inspector,
-    List<string>? droppable_inspector
-);
-internal class TypesConfigFile {
-    public required Dictionary<string, TypeProperties> types { get; init; }
+internal record Global(
+    Dictionary<string, List<string>> metadata
+    );
+
+[JsonConverter( typeof( JsonStringEnumConverter ) )]
+public enum SearchMethod {
+    Recursive,
+    NonRecursive
 }
 
-internal record OutputProperties(
-    string registry_type,
-    string finalize_path
+internal record GeneratorInput(
+    string search_path,
+    SearchMethod search_method,
+    List<string> extensions
+    );
+
+[JsonConverter( typeof( JsonStringEnumConverter ) )]
+public enum GeneratorMode {
+    PerClass,
+    PerFile
+}
+
+internal record GeneratorOutput(
+    string path,
+    GeneratorMode mode
+    );
+
+internal record GeneratorConfig(
+    string name,
+    GeneratorInput input,
+    GeneratorOutput output,
+    string template,
+    Dictionary<string, List<string>> contents
+    );
+
+internal record TemplateConfig(
+    Dictionary<string, List<string>> templates
+    );
+
+internal record ParserConfig(
+    SupportedMacros macros
     );
 
 internal record ConfigFile(
-    List<OutputProperties> outputs,
-    SupportedMacros supported_macros,
-    Dictionary<string, string> category_colors,
-    Dictionary<string, string> category_icons,
-    List<string> prefixes,
-    Dictionary<string, List<string>> blueprints,
-    Dictionary<string, string> templates,
-    Dictionary<string, string> defaults
-) {
-    [JsonIgnore] public TypesConfigFile mTypesCfg { get; set; } = null!;
-}
-
+    Global global,
+    List<GeneratorConfig> generators,
+    TemplateConfig templates,
+    ParserConfig parser
+    );

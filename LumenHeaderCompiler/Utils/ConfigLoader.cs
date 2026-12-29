@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Text;
 using System.Text.Json;
 
-namespace lhc;
+namespace demiur;
 
 internal static class ConfigLoader {
     public static T LoadFromFile<T>( string relativePath, JsonSerializerOptions? options = null ) {
@@ -16,7 +16,6 @@ internal static class ConfigLoader {
 
         string content = File.ReadAllText( fullPath );
         return content.TryDeserialize<T>( options, "Failed to load LHC configuration file." );
-
 
     }
 }

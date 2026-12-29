@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Text;
 using System.Text.Json;
 
-namespace lhc;
+namespace demiur;
 
 internal static class JsonExtensions {
 
