@@ -68,6 +68,41 @@ namespace test {
     & dotnet $dll --config $customPath --root $work
     Assert-Condition ($LASTEXITCODE -ne 0) 'Duplicate output should fail'
     Assert-Condition (!(Test-Path -LiteralPath (Join-Path $work 'generated/collision.generated.hpp'))) 'Collision wrote an output'
+
+    $switchInput = Join-Path $work 'switch-input'
+    New-Item -ItemType Directory -Path $switchInput | Out-Null
+    Set-Content -LiteralPath (Join-Path $switchInput 'Switch.hpp') -Value @'
+LUM_CLASS(Category = "Lighting") struct Light {
+    LUM_PROPERTY(EditorWidget = "Ranged", MinVal = 0, MaxVal = 10) float intensity;
+    LUM_PROPERTY() float radius;
+    LUM_FUNCTION() void Update();
+};
+LUM_CLASS() struct Entity {};
+'@
+    $switchConfig = Join-Path $repo 'Tests/SwitchConfig.json'
+    & dotnet $dll --config $switchConfig --root $work
+    Assert-Condition ($LASTEXITCODE -eq 0) 'Switch generation failed'
+    $switchResult = Get-Content -Raw -LiteralPath (Join-Path $work 'generated/Switch.generated.hpp')
+    Assert-Condition ($switchResult.Contains('Light: Light')) 'Class switch case missing'
+    Assert-Condition ($switchResult.Contains('Other: Entity')) 'Class switch default missing'
+    Assert-Condition ($switchResult.Contains('Range intensity 0 10')) 'Field switch case missing'
+    Assert-Condition ($switchResult.Contains('Drag radius')) 'Field switch default argument missing'
+    Assert-Condition ($switchResult.Contains('Update selected')) 'Function switch case missing'
+
+    $invalidSwitch = Get-Content -Raw -LiteralPath $switchConfig | ConvertFrom-Json
+    $invalidSwitch.generators[0].switches.class_header.cases.Lighting = @('{Switch.class_header}')
+    $invalidSwitchPath = Join-Path $work 'invalid-switch.json'
+    $invalidSwitch | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $invalidSwitchPath -Encoding utf8
+    & dotnet $dll --config $invalidSwitchPath --root $work
+    Assert-Condition ($LASTEXITCODE -ne 0) 'Recursive switch should fail'
+
+    $invalidSwitch.generators[0].switches.class_header.cases.Lighting = @('Light')
+    $invalidSwitch.generators[0].switches.class_header.key = 'Missing'
+    $invalidSwitch.generators[0].switches.class_header.PSObject.Properties.Remove('default')
+    $invalidSwitch | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $invalidSwitchPath -Encoding utf8
+    & dotnet $dll --config $invalidSwitchPath --root $work
+    Assert-Condition ($LASTEXITCODE -ne 0) 'Unmatched switch without default should fail'
+
     Set-Content -LiteralPath (Join-Path $work 'engine/Broken.hpp') -Value 'LUM_CLASS() struct Broken { LUM_PROPERTY() int value;'
     & dotnet $dll --config $config --root $work
     Assert-Condition ($LASTEXITCODE -ne 0) 'Malformed class should fail'

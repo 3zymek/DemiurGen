@@ -53,6 +53,14 @@ internal sealed record GeneratorConfig
     public GeneratorInput Input { get; init; } = new();
     public GeneratorOutput Output { get; init; } = new();
     public Dictionary<string, List<string>> Contents { get; init; } = new();
+    public Dictionary<string, SwitchConfig> Switches { get; init; } = new();
+}
+
+internal sealed record SwitchConfig
+{
+    public required string Key { get; init; }
+    public Dictionary<string, List<string>> Cases { get; init; } = new();
+    public List<string>? Default { get; init; }
 }
 
 internal sealed record ConfigFile

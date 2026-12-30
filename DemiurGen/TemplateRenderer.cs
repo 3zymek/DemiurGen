@@ -65,6 +65,11 @@ internal sealed class TemplateRenderer(
             return macro!;
         }
 
+        if (key.StartsWith("Switch.", StringComparison.OrdinalIgnoreCase))
+        {
+            return RenderSwitch(key["Switch.".Length..], context, blocks);
+        }
+
         if (config.Defaults.TryGetValue(key, out string? defaultValue))
         {
             return RenderDefault(key, defaultValue, context, blocks);
@@ -81,6 +86,36 @@ internal sealed class TemplateRenderer(
         }
 
         throw new InvalidOperationException($"Generator '{generator.Name}': unknown placeholder '{key}'.");
+    }
+
+    private string RenderSwitch(string name, RenderContext context, HashSet<string> blocks)
+    {
+        if (!generator.Switches.TryGetValue(name, out var selection))
+        {
+            throw new InvalidOperationException($"Generator '{generator.Name}': unknown switch '{name}'.");
+        }
+
+        var nestedBlocks = new HashSet<string>(blocks, StringComparer.OrdinalIgnoreCase);
+
+        if (!nestedBlocks.Add("switch:" + name))
+        {
+            throw new InvalidOperationException($"Generator '{generator.Name}': recursive switch '{name}'.");
+        }
+
+        string key = RenderText(selection.Key, context, nestedBlocks);
+
+        if (!selection.Cases.TryGetValue(key, out var lines))
+        {
+            lines = selection.Default;
+        }
+
+        if (lines == null)
+        {
+            throw new InvalidOperationException(
+                $"Generator '{generator.Name}': switch '{name}' has no case for '{key}' or default.");
+        }
+
+        return RenderText(string.Join("\n", lines), context, nestedBlocks);
     }
 
     private string RenderDefault(string key, string value, RenderContext context, HashSet<string> blocks)

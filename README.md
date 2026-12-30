@@ -212,6 +212,46 @@ templates selects the initial text, and the generator's contents contains named 
 
 {Classes}, {Fields}, {Functions}, and {Parameters} are built-in iteration operations. Their source is C++ parser data. The class, field, function, or parameter block defines the text generated for the element. Class placeholders are available directly in the file when it covers a single class. For multiple classes, use {Classes}.
 
+### Switches
+
+Each generator can declare named switches. A switch expands its key in the current render context, selects the matching case, and renders only that case's lines in the same context. The same mechanism works in class, field, function, parameter, and other blocks.
+
+For example, inside a generator
+
+~~~json
+"switches": {
+  "class_header": {
+    "key": "{ClassArgs.Category}",
+    "cases": {
+      "Lighting": ["Light: {ClassName}"]
+    },
+    "default": ["Other: {ClassName}"]
+  },
+  "field_code": {
+    "key": "{FieldArgs.EditorWidget}:{FieldType}",
+    "cases": {
+      "Default:float32": [
+        "ImGui::DragFloat(\"{FieldName}\", &component.{FieldName});"
+      ],
+      "Ranged:float32": [
+        "ImGui::SliderFloat(\"{FieldName}\", &component.{FieldName}, {FieldArgs.MinVal}, {FieldArgs.MaxVal});"
+      ]
+    }
+  }
+}
+~~~
+
+Reference the switches from the corresponding blocks in `contents`
+
+~~~json
+"class": ["{Switch.class_header}", "{Fields}"],
+"field": ["{Switch.field_code}"]
+~~~
+
+For the field example, set `FieldArgs.EditorWidget` to `Default` in the top-level `defaults` and provide any needed range defaults there. A field annotation can override them. The switch itself has no knowledge of widgets, C++, or ImGui.
+
+Case keys are strings matched exactly, including case. The optional `default` handles unmatched keys. Without it, an unmatched key produces an error. Empty arrays emit no text. Nested switches are supported, and recursive references produce an error. Cases are selected by equality, with no fallthrough or expression evaluation. See `Tests/SwitchConfig.json` for a runnable configuration used by the integration tests.
+
 ### Type declarations
 
 Types.json is an optional declaration catalog. You use it when a template needs information about the type of a field, parameter, or return value.

@@ -1,0 +1,68 @@
+{
+  "parser": {
+    "macros": {
+      "class_macro": "LUM_CLASS",
+      "property_macro": "LUM_PROPERTY",
+      "function_macro": "LUM_FUNCTION"
+    }
+  },
+  "defaults": {
+    "ClassArgs.Category": "General",
+    "FieldArgs.EditorWidget": "Default",
+    "FieldArgs.MinVal": "0.0f",
+    "FieldArgs.MaxVal": "1.0f"
+  },
+  "templates": {
+    "header": ["{file}"]
+  },
+  "generators": [
+    {
+      "name": "switch_example",
+      "input": {
+        "search_path": "switch-input",
+        "extensions": [".hpp"]
+      },
+      "output": {
+        "path": "generated",
+        "mode": "single",
+        "filename": "Switch.generated.hpp"
+      },
+      "template": "header",
+      "contents": {
+        "file": ["{Classes}"],
+        "class": [
+          "{Switch.class_header}",
+          "{Fields}",
+          "{Functions}"
+        ],
+        "field": ["{Switch.field_code}"],
+        "function": ["{Switch.function_code}"]
+      },
+      "switches": {
+        "class_header": {
+          "key": "{ClassArgs.Category}",
+          "cases": {
+            "Lighting": ["Light: {ClassName}"]
+          },
+          "default": ["Other: {ClassName}"]
+        },
+        "field_code": {
+          "key": "{FieldArgs.EditorWidget}:{FieldType}",
+          "cases": {
+            "Default:float": ["Drag {FieldName}"],
+            "Ranged:float": ["Range {FieldName} {FieldArgs.MinVal} {FieldArgs.MaxVal}"],
+            "Unused": ["{MissingPlaceholder}"]
+          },
+          "default": ["Unknown field {FieldName}"]
+        },
+        "function_code": {
+          "key": "{FunctionName}",
+          "cases": {
+            "Update": ["Update selected"]
+          },
+          "default": ["Function {FunctionName}"]
+        }
+      }
+    }
+  ]
+}
