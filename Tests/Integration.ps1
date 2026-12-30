@@ -41,7 +41,9 @@ namespace test {
     $custom.types_file = Join-Path $repo 'ConfigFiles/Types.json'
     $custom.generators = @($custom.generators | Where-Object { $_.name -eq 'reflection' })
     $contents = $custom.generators[0].contents
-    $contents.field = @('{FieldName}: {Type.Name} ({Type.Kind})', '{Type.Variables}', '{Type.Functions}')
+    $custom.defaults | Add-Member -NotePropertyName 'FieldArgs.Label' -NotePropertyValue '{ClassName}.{FieldName}'
+    $custom.defaults | Add-Member -NotePropertyName 'FieldArgs.QualifiedLabel' -NotePropertyValue '{FieldArgs.Label}'
+    $contents.field = @('{FieldName}: {Type.Name} ({Type.Kind})', '{FieldArgs.QualifiedLabel}', '{Type.Variables}', '{Type.Functions}')
     $contents.function = @('{FunctionName} -> {ReturnType} ({Parameters})')
     $contents | Add-Member -NotePropertyName variable -NotePropertyValue @('variable {VariableName}: {VariableType}')
     $contents | Add-Member -NotePropertyName parameter -NotePropertyValue @('{VariableName}: {VariableType} = {DefaultValue}')
@@ -50,11 +52,17 @@ namespace test {
     & dotnet $dll --config $customPath --root $work
     Assert-Condition ($LASTEXITCODE -eq 0) 'Type mapping generation failed'
     Assert-Condition ((Get-Content -Raw -LiteralPath $reflection).Contains('mIntensity: float (primitive)')) 'Type mapping missing'
+    Assert-Condition ((Get-Content -Raw -LiteralPath $reflection).Contains('PointLight.mIntensity')) 'Default placeholder expansion missing'
     $other = Get-Content -Raw -LiteralPath (Join-Path $work 'generated/Other.reflection.generated.hpp')
     Assert-Condition ($other.Contains('position: ExampleVector (struct)')) 'Declared type missing'
     Assert-Condition ($other.Contains('variable x: float')) 'Declared variable missing'
     Assert-Condition ($other.Contains('Scale -> void (factor: float = 1.0f)')) 'Declared function parameters missing'
     Assert-Condition ($other.Contains('Measure -> float (count: int = 2)')) 'Source function parameters missing'
+    $custom.defaults.'FieldArgs.Label' = '{FieldArgs.QualifiedLabel}'
+    $custom | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $customPath -Encoding utf8
+    & dotnet $dll --config $customPath --root $work
+    Assert-Condition ($LASTEXITCODE -ne 0) 'Recursive defaults should fail'
+    $custom.defaults.'FieldArgs.Label' = '{ClassName}.{FieldName}'
     $custom.generators[0].output.filename = 'collision.generated.hpp'
     $custom | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $customPath -Encoding utf8
     & dotnet $dll --config $customPath --root $work

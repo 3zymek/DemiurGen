@@ -67,7 +67,7 @@ internal sealed class TemplateRenderer(
 
         if (config.Defaults.TryGetValue(key, out string? defaultValue))
         {
-            return defaultValue;
+            return RenderDefault(key, defaultValue, context, blocks);
         }
 
         if (config.Metadata.TryGetValue(key, out var metadata))
@@ -81,6 +81,19 @@ internal sealed class TemplateRenderer(
         }
 
         throw new InvalidOperationException($"Generator '{generator.Name}': unknown placeholder '{key}'.");
+    }
+
+    private string RenderDefault(string key, string value, RenderContext context, HashSet<string> blocks)
+    {
+        var nestedBlocks = new HashSet<string>(blocks, StringComparer.OrdinalIgnoreCase);
+        string entry = "default:" + key;
+
+        if (!nestedBlocks.Add(entry))
+        {
+            throw new InvalidOperationException($"Generator '{generator.Name}': recursive default '{key}'.");
+        }
+
+        return RenderText(value, context, nestedBlocks);
     }
 
     private string? ResolveValue(string key, RenderContext context)

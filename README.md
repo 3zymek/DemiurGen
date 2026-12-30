@@ -170,6 +170,18 @@ Default values can be declared in defaults
 
 An argument from C++ takes precedence. If it is missing, the renderer looks for a default value under the full placeholder key. Without a value and without a default definition, using the placeholder will end in an error.
 
+Default values can contain placeholders. They are expanded in the context where they are used.
+
+~~~json
+"defaults": {
+  "ClassArgs.DisplayName": "{ClassName}",
+  "FieldArgs.DisplayName": "{FieldName}",
+  "FieldArgs.QualifiedName": "{ClassName}.{FieldArgs.DisplayName}"
+}
+~~~
+
+For `PointLight` and `mIntensity`, `{FieldArgs.QualifiedName}` expands to `PointLight.mIntensity` when no annotation overrides these defaults. Defaults may reference other defaults. Circular references produce an error. Values supplied directly in annotations are inserted as text.
+
 For a field, you can prepare a contents.field block
 
 ~~~json
